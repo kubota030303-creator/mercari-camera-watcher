@@ -1,0 +1,31 @@
+name: mercari-deal-watcher
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: '1 にすると Discord に送らずログだけ出す'
+        required: false
+        default: '0'
+  schedule:
+    - cron: '3-59/10 * * * *'   # 10分おき（混雑する 0分・5分を避けて 3分始まり）
+
+concurrency:
+  group: mercari-deal-watcher
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install mercapi gspread google-auth requests tzdata
+      - run: python mercari_deal_watcher.py
+        env:
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}

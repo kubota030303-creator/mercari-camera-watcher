@@ -7,6 +7,8 @@ on:
         description: '対象にする型番の数（回転の速い順）'
         required: false
         default: '15'
+  schedule:
+    - cron: '47 18 * * *'   # 毎日 03:47 JST に相場DBを作り直す
 
 jobs:
   build:
