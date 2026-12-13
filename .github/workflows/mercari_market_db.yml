@@ -1,0 +1,25 @@
+name: mercari-market-db
+
+on:
+  workflow_dispatch:
+    inputs:
+      top_n:
+        description: '対象にする型番の数（回転の速い順）'
+        required: false
+        default: '15'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install mercapi gspread google-auth requests tzdata
+      - run: python mercari_market_db.py
+        env:
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TOP_N: ${{ github.event.inputs.top_n }}
