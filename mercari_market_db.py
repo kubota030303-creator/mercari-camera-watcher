@@ -301,6 +301,10 @@ def title_matches(title, keyword):
     tokens = [compact(w) for w in norm(keyword).split() if compact(w)]
     if len(tokens) < 2:
         return False
+    # 間に語が挟まるのを許すのは、焦点距離・F値など数字入りの語を含むキーワード（レンズ等）だけ。
+    # 「GR III」のような機種名で許すと「GR DIGITAL III」（別機種）まで一致してしまう
+    if not any(re.search(r"\d", tok) for tok in tokens):
+        return False
     for tok in tokens:
         pat = _SEP.join(re.escape(c) for c in tok)
         if not re.search(r"(?<![A-Z0-9])" + pat + r"(?![A-Z0-9])", t):
