@@ -295,10 +295,17 @@ def title_matches(title, keyword):
         return True
     if re.search(core, t):
         return False   # 型番は見つかったが後ろに続きがある＝別の型番
-    # キーワードが3語以上のときは間に語が挟まるのも許す（例：「AF-S DX NIKKOR 35mm f/1.8G」）
+    # キーワードが2語以上のときは間に語が挟まるのも許す
+    # （例：「14-42mm EZ」→「14-42mm F3.5-5.6 EZ」、「DX 35mm f/1.8G」→「AF-S DX NIKKOR 35mm f/1.8G」）
+    # 語順違いでの誤一致を防ぐため、各語は単語として（前後に英数字が続かない形で）含まれている必要がある
     tokens = [compact(w) for w in norm(keyword).split() if compact(w)]
-    ct = compact(title)
-    return len(tokens) >= 3 and all(tok in ct for tok in tokens)
+    if len(tokens) < 2:
+        return False
+    for tok in tokens:
+        pat = _SEP.join(re.escape(c) for c in tok)
+        if not re.search(r"(?<![A-Z0-9])" + pat + r"(?![A-Z0-9])", t):
+            return False
+    return True
 
 
 def contains_word(title, words, keyword=""):
@@ -335,6 +342,11 @@ def rule_judge(rec, target, common_exclude):
         return False, f"個別除外ワード「{hit}」"
     if not title_matches(rec["title"], target["keyword"]):
         return False, "型番が商品名に見当たらない"
+    if target["kind"] == "レンズ":
+        # レンズの相場にカメラ本体付き（レンズキット・ボディとセット）を混ぜない
+        t = norm(rec["title"])
+        if any(norm(w) in t for w in KIT_WORDS) or re.search(r"ボディ(?!キャップ)", t):
+            return False, "カメラ本体とのセット"
     return True, ""
 
 
@@ -397,21 +409,32 @@ def claude_judge(target, recs):
 # ──────────────────────────────────────────
 # 集計
 # ──────────────────────────────────────────
+def _median_of(recs, form, section):
+    prices = [r["price"] for r in recs if r["ok"] and r["form"] == form and r["section"] == section]
+    return statistics.median(prices) if len(prices) >= 4 else None
+
+
 def trim_outliers(recs):
-    """形態ごとに中央値から大きく外れた売り切れ価格を除外（付属品だけ・まとめ売り対策）。"""
-    by_form = {}
+    """形態ごとの売れ値中央値から大きく外れた出品を、売り切れ・販売中の両方から除外する
+    （付属品だけ・まとめ売り・出品者の言い値対策）。
+    キットは本体相場の7割未満なら付属品のキット（フィルターキット等）とみなして除外する。"""
+    body_ref = _median_of(recs, "本体", "sold") or _median_of(recs, "本体", "on_sale")
+    if body_ref:
+        for r in recs:
+            if r["ok"] and r["form"] == "キット" and r["price"] < body_ref * 0.7:
+                r["ok"], r["reason"] = False, f"本体相場より安いキット＝付属品の可能性（本体中央値{int(body_ref):,}円）"
+    forms = {r["form"] for r in recs if r["ok"]}
+    refs = {f: _median_of(recs, f, "sold") or _median_of(recs, f, "on_sale") for f in forms}
     for r in recs:
-        if r["ok"] and r["section"] == "sold":
-            by_form.setdefault(r["form"], []).append(r)
-    for form, group in by_form.items():
-        if len(group) < 4:
+        if not r["ok"]:
             continue
-        med = statistics.median(r["price"] for r in group)
-        for r in group:
-            if r["price"] < med * 0.45:
-                r["ok"], r["reason"] = False, f"相場より極端に安い（中央値{int(med):,}円）"
-            elif r["price"] > med * 2.2:
-                r["ok"], r["reason"] = False, f"相場より極端に高い（中央値{int(med):,}円）"
+        med = refs.get(r["form"])
+        if not med:
+            continue
+        if r["price"] < med * 0.45:
+            r["ok"], r["reason"] = False, f"相場より極端に安い（売れ値中央値{int(med):,}円）"
+        elif r["price"] > med * 2.2:
+            r["ok"], r["reason"] = False, f"相場より極端に高い（売れ値中央値{int(med):,}円）"
 
 
 def quartiles(prices):
