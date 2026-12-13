@@ -63,7 +63,8 @@ TOP_N = int(os.environ.get("TOP_N", "15") or 15)
 SOLD_PAGES = 2            # 売り切れは最大 2ページ（240件）まで遡る
 ON_SALE_PAGES = 1         # 販売中は 1ページ（120件）
 REQUEST_INTERVAL = 1.5    # メルカリへのリクエスト間隔（秒）
-RECENT_N = 10             # 「直近の売れ値」に使う件数
+RECENT_N = 10             # 「直近の売れ値」に使う件数（最大）
+RECENT_DAYS = 60          # 「直近の売れ値」はこの日数以内に売れたものだけ使う（古い相場で判断しない）
 
 CAMERA_TOP_CATEGORY = 97  # カメラ・光学機器
 
@@ -462,6 +463,7 @@ def aggregate(target, recs, profit_rate, min_profit, now):
     """型番 × 形態 × コンディション（＋全状態）の行を作る。"""
     rows = []
     cutoff30 = now - timedelta(days=30)
+    cutoff_recent = now - timedelta(days=RECENT_DAYS)
     sold_all = [r for r in recs if r["section"] == "sold"]
     oldest = min((r["updated"] for r in sold_all if r["updated"]), default=None)
     span_days = (now - oldest).days if oldest else ""
@@ -478,7 +480,8 @@ def aggregate(target, recs, profit_rate, min_profit, now):
             on_sale = pick("on_sale")
             if not sold and not on_sale:
                 continue
-            recent = [r["price"] for r in sold[:RECENT_N]]
+            recent = [r["price"] for r in sold
+                      if r["updated"] and r["updated"] >= cutoff_recent][:RECENT_N]
             if recent:
                 p25, med, p75 = quartiles(recent)
             else:

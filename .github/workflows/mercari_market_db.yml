@@ -8,7 +8,7 @@ on:
         required: false
         default: '15'
   schedule:
-    - cron: '47 18 * * *'   # 毎日 03:47 JST に相場DBを作り直す
+    - cron: '47 18,0,5,7 * * *'   # 03:47・09:47・14:47・16:47 JST に相場DBを作り直す
 
 jobs:
   build:
